@@ -41,6 +41,9 @@
       button:hover { border-color: #3a3a40; }
       button.primary { background: var(--accent); color: #000; border-color: var(--accent); font-weight: 600; width: 100%; padding: 10px; margin-top: 6px; }
       input[type="file"] { color: var(--dim); font-size: 12px; width: 100%; }
+      .swatches { display: flex; gap: 6px; align-items: center; }
+      .swatches button { padding: 5px 8px; font-size: 12px; }
+      input[type="color"] { width: 34px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: none; cursor: pointer; }
       .check { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; color: var(--text); }
       #stage { position: relative; display: grid; place-items: center; padding: 28px; overflow: hidden; height: 100vh; }
       /* fit the frame inside the stage at its own aspect ratio, whichever side is tighter */
@@ -93,6 +96,14 @@
             <option value="€">Coin €</option>
             <option value="£">Coin £</option>
             <option value="₦">Coin ₦</option>
+            <option value="coins">Coin stack ($ £ €)</option>
+            <option value="card">Card</option>
+            <option value="swap">Swap arrows</option>
+            <option value="bolt">Lightning bolt</option>
+            <option value="globe">Globe</option>
+            <option value="shield">Shield + check</option>
+            <option value="send">Send (paper plane)</option>
+            <option value="check">Check (paid)</option>
             <option value="disc">Plain disc</option>
             <option value="ring">Ring</option>
             <option value="arrow">Arrow tile</option>
@@ -100,6 +111,12 @@
           </select>
         </div>
         <div class="line" id="imgRow" hidden><span>Image</span><input id="iconFile" type="file" accept="image/*" /></div>
+        <div class="line"><span>Colour</span>
+          <div class="swatches">
+            <input id="lightColor" type="color" value="#ffffff" />
+            <button data-col="#ffffff">White</button><button data-col="#e6ff00">Lime</button><button data-col="#4f3fd7">Blue</button>
+          </div>
+        </div>
         <div id="g-light"></div>
       </section>
 
@@ -166,7 +183,7 @@
         rotX: 0, rotY: 0, rotZ: 0, bend: 0, twist: 0, stagger: 0, ramp: 0, scatter: 0, scatterSeed: 1,
         dist: 1.15, panX: 0, panY: 0.27, panZ: 0, angle: 0, tilt: 0, roll: 0, lens: 32,
         smoke: 0.045, grime: 1.0, rim: 0.9, envYaw: 0, envPitch: 0, seed: 7,
-        lightOn: true, icon: "$", iconX: 0, iconY: 0.29, iconZ: 0.16, iconSpin: 0, iconSize: 0.31, iconBright: 1.3, glow: 1.0,
+        lightOn: true, icon: "$", iconX: 0, iconY: 0.29, iconZ: 0.16, iconSpin: 0, iconSize: 0.31, iconBright: 1.3, glow: 1.0, lightColor: "#ffffff",
         bloom: 0.28, grain: 0.07,
         aspect: "16:9", res: 2160, bg: "black",
       };
@@ -509,19 +526,106 @@
         iconGroup.add(m);
         return m;
       }
+      function coinMesh(sym) {
+        const c = document.createElement("canvas"); c.width = c.height = 512;
+        const ctx = c.getContext("2d");
+        ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, 512, 512);
+        ctx.fillStyle = "#000"; ctx.font = "330px GlassFont"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(sym, 256, 270);
+        const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+        const m = white(); m.map = tex;
+        return addIconMesh(new THREE.CircleGeometry(0.5, 96), m);
+      }
+      // Flat icons drawn white on a transparent 1024 canvas. Bold shapes and thick strokes,
+      // because the smoked glass blurs away anything thin.
+      function roundRect(ctx, x, y, w, h, r) {
+        ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+        ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+      }
+      function poly(ctx, pts) { ctx.beginPath(); pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); }
+      function arrowArc(ctx, r, a0, a1) {
+        ctx.beginPath(); ctx.arc(512, 512, r, a0, a1); ctx.stroke();
+        const ex = 512 + r * Math.cos(a1), ey = 512 + r * Math.sin(a1);
+        const tx = -Math.sin(a1), ty = Math.cos(a1), nx = Math.cos(a1), ny = Math.sin(a1), L = 150, W = 120;
+        poly(ctx, [[ex + tx * L * 0.75, ey + ty * L * 0.75], [ex + nx * W - tx * L * 0.25, ey + ny * W - ty * L * 0.25], [ex - nx * W - tx * L * 0.25, ey - ny * W - ty * L * 0.25]]);
+        ctx.fill();
+      }
+      const FLAT_ICONS = {
+        card(ctx) {
+          roundRect(ctx, 62, 230, 900, 564, 70); ctx.fill();
+          ctx.globalCompositeOperation = "destination-out";
+          roundRect(ctx, 160, 350, 170, 128, 26); ctx.fill();
+          [0, 1, 2, 3].forEach((i) => { roundRect(ctx, 160 + i * 175, 610, 130, 52, 26); ctx.fill(); });
+        },
+        swap(ctx) {
+          ctx.lineWidth = 100; ctx.lineCap = "butt";
+          arrowArc(ctx, 330, Math.PI * 1.05, Math.PI * 1.78);
+          arrowArc(ctx, 330, Math.PI * 0.05, Math.PI * 0.78);
+        },
+        bolt(ctx) { poly(ctx, [[640, 40], [210, 600], [480, 600], [390, 984], [820, 410], [550, 410], [700, 40]]); ctx.fill(); },
+        globe(ctx) {
+          ctx.lineWidth = 70;
+          ctx.beginPath(); ctx.arc(512, 512, 420, 0, Math.PI * 2); ctx.stroke();
+          ctx.save(); ctx.beginPath(); ctx.arc(512, 512, 420, 0, Math.PI * 2); ctx.clip();
+          ctx.lineWidth = 58;
+          ctx.beginPath(); ctx.ellipse(512, 512, 175, 420, 0, 0, Math.PI * 2); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(512, 80); ctx.lineTo(512, 944); ctx.stroke();
+          [-230, 0, 230].forEach((dy) => { ctx.beginPath(); ctx.moveTo(60, 512 + dy); ctx.lineTo(964, 512 + dy); ctx.stroke(); });
+          ctx.restore();
+        },
+        shield(ctx) {
+          ctx.beginPath(); ctx.moveTo(512, 50);
+          ctx.bezierCurveTo(640, 140, 770, 170, 890, 175); ctx.bezierCurveTo(900, 560, 790, 830, 512, 980);
+          ctx.bezierCurveTo(234, 830, 124, 560, 134, 175); ctx.bezierCurveTo(254, 170, 384, 140, 512, 50);
+          ctx.closePath(); ctx.fill();
+          ctx.globalCompositeOperation = "destination-out"; ctx.lineWidth = 100; ctx.lineCap = "round"; ctx.lineJoin = "round";
+          ctx.beginPath(); ctx.moveTo(340, 520); ctx.lineTo(470, 650); ctx.lineTo(700, 400); ctx.stroke();
+        },
+        send(ctx) {
+          poly(ctx, [[70, 480], [960, 80], [600, 960], [470, 570]]); ctx.fill();
+          ctx.globalCompositeOperation = "destination-out"; ctx.lineWidth = 46;
+          ctx.beginPath(); ctx.moveTo(470, 570); ctx.lineTo(990, 50); ctx.stroke();
+        },
+        check(ctx) {
+          ctx.beginPath(); ctx.arc(512, 512, 470, 0, Math.PI * 2); ctx.fill();
+          ctx.globalCompositeOperation = "destination-out"; ctx.lineWidth = 115; ctx.lineCap = "round"; ctx.lineJoin = "round";
+          ctx.beginPath(); ctx.moveTo(290, 530); ctx.lineTo(450, 690); ctx.lineTo(745, 370); ctx.stroke();
+        },
+      };
+      function flatIconTexture(name) {
+        const c = document.createElement("canvas"); c.width = c.height = 1024;
+        const ctx = c.getContext("2d");
+        ctx.fillStyle = ctx.strokeStyle = "#fff";
+        FLAT_ICONS[name](ctx);
+        const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+        return tex;
+      }
+      // A textured plane whose alpha also drives the export mask.
+      function addTexturePlane(tex, w, h) {
+        const m = new THREE.MeshBasicMaterial({ map: tex, transparent: true });
+        const mask = new THREE.ShaderMaterial({
+          uniforms: { map: { value: tex } },
+          vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+          fragmentShader: `uniform sampler2D map; varying vec2 vUv; void main(){ float a = texture2D(map, vUv).a; if (a < 0.02) discard; gl_FragColor = vec4(vec3(a), 1.0); }`,
+        });
+        return addIconMesh(new THREE.PlaneGeometry(w, h), m, mask);
+      }
+      let flatTex = null;
       function buildIcon() {
         iconGroup.children.forEach((m) => { m.geometry.dispose(); });
         iconGroup.clear();
+        if (flatTex) { flatTex.dispose(); flatTex = null; }
         const t = S.icon;
         if (["$", "€", "£", "₦"].includes(t)) {
-          const c = document.createElement("canvas"); c.width = c.height = 512;
-          const ctx = c.getContext("2d");
-          ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, 512, 512);
-          ctx.fillStyle = "#000"; ctx.font = "330px GlassFont"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-          ctx.fillText(t, 256, 270);
-          const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
-          const m = white(); m.map = tex;
-          addIconMesh(new THREE.CircleGeometry(0.5, 96), m);
+          coinMesh(t);
+        } else if (t === "coins") {
+          // three coins at different depths, so each blurs differently and they shift as you orbit
+          [["£", -0.66, -0.12, -0.45, 0.3], ["€", 0.68, -0.02, -0.25, -0.25], ["$", 0.0, 0.08, 0.12, 0.08]].forEach(([sym, x, y, z, ry]) => {
+            const m = coinMesh(sym); m.position.set(x, y, z); m.rotation.y = ry;
+          });
+        } else if (FLAT_ICONS[t]) {
+          flatTex = flatIconTexture(t);
+          addTexturePlane(flatTex, 1, 1);
         } else if (t === "disc") {
           addIconMesh(new THREE.CircleGeometry(0.5, 96), white());
         } else if (t === "ring") {
@@ -541,13 +645,7 @@
           addIconMesh(ag, black);
         } else if (t === "image" && userImageTex) {
           const img = userImageTex.image, ar = img.width / img.height;
-          const m = new THREE.MeshBasicMaterial({ map: userImageTex, transparent: true });
-          const mask = new THREE.ShaderMaterial({
-            uniforms: { map: { value: userImageTex } },
-            vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
-            fragmentShader: `uniform sampler2D map; varying vec2 vUv; void main(){ float a = texture2D(map, vUv).a; if (a < 0.02) discard; gl_FragColor = vec4(vec3(a), 1.0); }`,
-          });
-          addIconMesh(new THREE.PlaneGeometry(ar >= 1 ? 1 : ar, ar >= 1 ? 1 / ar : 1), m, mask);
+          addTexturePlane(userImageTex, ar >= 1 ? 1 : ar, ar >= 1 ? 1 / ar : 1);
         }
       }
       function applyIcon() {
@@ -555,7 +653,8 @@
         iconGroup.position.set(S.iconX, S.iconY, -S.iconZ);
         iconGroup.rotation.set(0, 0, -S.iconSpin * DEG);
         iconGroup.scale.setScalar(S.iconSize);
-        iconGroup.children.forEach((m) => { if (m.userData.bright) m.material.color.setScalar(S.iconBright); });
+        const col = new THREE.Color(S.lightColor).multiplyScalar(S.iconBright);
+        iconGroup.children.forEach((m) => { if (m.userData.bright) m.material.color.copy(col); });
       }
 
       // ------------------------------------------------------------ post
@@ -566,24 +665,26 @@
       composer.addPass(bloomPass);
       composer.addPass(new OutputPass());
       const finalPass = new ShaderPass({
-        uniforms: { tDiffuse: { value: null }, tMask: { value: rtMask.texture }, uSeed: { value: 0.37 }, uGrain: { value: S.grain }, uAlpha: { value: 0 }, uRes: { value: new THREE.Vector2(1920, 1080) } },
+        uniforms: { tDiffuse: { value: null }, tMask: { value: rtMask.texture }, uSeed: { value: 0.37 }, uGrain: { value: S.grain }, uSat: { value: 0 }, uAlpha: { value: 0 }, uRes: { value: new THREE.Vector2(1920, 1080) } },
         vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
-        fragmentShader: `uniform sampler2D tDiffuse; uniform sampler2D tMask; uniform float uSeed; uniform float uGrain; uniform float uAlpha; uniform vec2 uRes; varying vec2 vUv;
+        fragmentShader: `uniform sampler2D tDiffuse; uniform sampler2D tMask; uniform float uSeed; uniform float uGrain; uniform float uSat; uniform float uAlpha; uniform vec2 uRes; varying vec2 vUv;
           float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32 + uSeed); return fract(p.x * p.y); }
           void main(){
             vec3 c = texture2D(tDiffuse, vUv).rgb;
             float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-            c = vec3(max(l - 0.008, 0.0) / 0.992);              // monochrome, blacks held at black
+            // monochrome, blacks held at black; a coloured light keeps its colour (uSat)
+            c = mix(vec3(max(l - 0.008, 0.0) / 0.992), max(c - 0.008, 0.0) / 0.992, uSat);
+            float lit = max(c.r, max(c.g, c.b));
             float n = hash(vUv * uRes) - 0.5;
             if (uAlpha > 0.5) {
               // alpha = the letters and icon, plus any glow haze around them,
               // straight (unpremultiplied) so it composites over anything
               float m = texture2D(tMask, vUv).r;
-              c += n * uGrain * (0.25 + c.r) * m;
-              float a = clamp(max(m, c.r), 0.0, 1.0);
+              c += n * uGrain * (0.25 + lit) * m;
+              float a = clamp(max(m, lit), 0.0, 1.0);
               gl_FragColor = vec4(clamp(c / max(a, 0.001), 0.0, 1.0), a);
             } else {
-              c += n * uGrain * (0.25 + c.r);
+              c += n * uGrain * (0.25 + lit);
               vec2 d = vUv - 0.5; c *= 1.0 - dot(d, d) * 0.6;
               gl_FragColor = vec4(max(c, 0.0), 1.0);
             }
@@ -674,6 +775,7 @@
         GU.uGain.value = S.glow;
         bloomPass.strength = S.bloom;
         finalPass.uniforms.uGrain.value = S.grain;
+        finalPass.uniforms.uSat.value = S.lightColor.toLowerCase() === "#ffffff" ? 0 : 1;
         const alpha = S.bg === "transparent";
         finalPass.uniforms.uAlpha.value = alpha ? 1 : 0;
         renderGlow();
@@ -758,7 +860,7 @@
         const seedChanged = next.seed !== undefined && next.seed !== S.seed;
         for (const k of Object.keys(S)) if (k in next && typeof next[k] === typeof S[k]) S[k] = next[k];
         $("word").value = S.word;
-        $("lightOn").checked = S.lightOn;
+        $("lightOn").checked = S.lightOn; $("lightColor").value = S.lightColor;
         $("icon").value = S.icon; $("imgRow").hidden = S.icon !== "image";
         $("aspect").value = S.aspect; $("res").value = String(S.res); $("bg").value = S.bg;
         $("frame").style.setProperty("--ar", S.aspect.replace(":", " / "));
@@ -786,6 +888,10 @@
         S.icon = e.target.value; $("imgRow").hidden = S.icon !== "image";
         buildIcon(); requestDraw();
       });
+      $("lightColor").addEventListener("input", (e) => { S.lightColor = e.target.value; requestDraw(); });
+      document.querySelectorAll("[data-col]").forEach((b) => (b.onclick = () => {
+        S.lightColor = $("lightColor").value = b.dataset.col; requestDraw();
+      }));
       $("iconFile").addEventListener("change", (e) => {
         const f = e.target.files[0]; if (!f) return;
         const url = URL.createObjectURL(f);

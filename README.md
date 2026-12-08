@@ -38,10 +38,14 @@ It is one HTML page with no build step: edit `glass-letter-maker.html` and reloa
 4. **Glass**: *Smoke tint* (how dark), *Grime* (smudges, and how much they scatter light),
    *Edge light* (rim highlights). *Light turn* / *Light height* swing the studio lights round,
    which moves where the rims catch. *New grime pattern* re-rolls the smudges.
-5. **Light behind the glass**: a coin ($ € £ ₦), disc, ring, arrow tile, or **your own
-   image** (PNG with transparency works; the Raenest mark is at
-   `../assets/brand/raenest-icon-white.png`). *Behind by* sets how far behind the letters it
-   sits, *Spin* rotates it. Untick it for plain letters.
+5. **Light behind the glass**: a coin ($ € £ ₦), a coin stack ($ £ € at different depths, so
+   they shift as you orbit), card, swap arrows, lightning bolt, globe, shield + check, send
+   (paper plane), check, disc, ring, arrow tile, or **your own image** (PNG with transparency
+   works; the Raenest mark is at `../assets/brand/raenest-icon-white.png`). *Colour* tints the
+   light (White, Lime #E6FF00, Blue #4F3FD7 or any colour); white keeps the whole picture black
+   and white. *Behind by* sets how far behind the letters it sits, *Spin* rotates it. Untick it
+   for plain letters. Making your own: one bold filled shape, thick strokes, white on
+   transparent, about 1024px square — the smoked glass blurs away anything thin.
 6. **Export**: aspect (16:9, 9:16, 1:1, 4:5), 1080p or 4K, black or **transparent** background.
    Transparent PNGs are straight alpha: letters solid, glow soft, so they sit over anything.
 7. **Settings**: *Copy settings* puts the whole look on your clipboard; paste it into a note.
