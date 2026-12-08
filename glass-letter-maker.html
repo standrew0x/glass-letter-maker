@@ -1,0 +1,898 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Glass Letter Maker</title>
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://cdn.jsdelivr.net/npm/three@0.181.2/build/three.module.js",
+          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.181.2/examples/jsm/"
+        }
+      }
+    </script>
+    <script src="font-data.js"></script>
+    <style>
+      :root {
+        --bg: #0b0b0c;
+        --panel: #121214;
+        --line: #232327;
+        --text: #e8e8ea;
+        --dim: #8a8a92;
+        --accent: #ffffff;
+      }
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      [hidden] { display: none !important; }
+      html, body { height: 100%; background: var(--bg); color: var(--text); font: 13px/1.4 "Inter", system-ui, sans-serif; }
+      body { display: grid; grid-template-columns: 320px 1fr; }
+      #panel { background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; padding: 18px 18px 40px; }
+      h1 { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; margin-bottom: 2px; }
+      .sub { color: var(--dim); margin-bottom: 14px; }
+      section { border-top: 1px solid var(--line); padding: 14px 0 6px; }
+      section h2 { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--dim); margin-bottom: 10px; }
+      label.row { display: grid; grid-template-columns: 92px 1fr 44px; align-items: center; gap: 8px; margin-bottom: 8px; color: var(--dim); }
+      label.row span.v { text-align: right; font-variant-numeric: tabular-nums; color: var(--text); font-size: 12px; }
+      input[type="range"] { width: 100%; accent-color: var(--accent); }
+      input[type="text"], select { width: 100%; background: #0c0c0e; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; font: inherit; }
+      #word { font-size: 18px; font-weight: 500; letter-spacing: -0.01em; margin-bottom: 10px; }
+      .line { display: grid; grid-template-columns: 92px 1fr; align-items: center; gap: 8px; margin-bottom: 8px; color: var(--dim); }
+      .btns { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+      button { background: #1b1b1f; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; font: inherit; cursor: pointer; }
+      button:hover { border-color: #3a3a40; }
+      button.primary { background: var(--accent); color: #000; border-color: var(--accent); font-weight: 600; width: 100%; padding: 10px; margin-top: 6px; }
+      input[type="file"] { color: var(--dim); font-size: 12px; width: 100%; }
+      .check { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; color: var(--text); }
+      #stage { position: relative; display: grid; place-items: center; padding: 28px; overflow: hidden; height: 100vh; }
+      /* fit the frame inside the stage at its own aspect ratio, whichever side is tighter */
+      #frame { position: relative; width: min(100%, calc((100vh - 80px) * var(--arn, 1.7778))); aspect-ratio: var(--ar, 16 / 9); background: #000; box-shadow: 0 0 0 1px var(--line); }
+      #frame.alpha { background: repeating-conic-gradient(#1a1a1d 0 25%, #101012 0 50%) 0 0 / 24px 24px; }
+      #c { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+      #c:active { cursor: grabbing; }
+      #hint { position: absolute; bottom: 10px; left: 0; right: 0; text-align: center; color: var(--dim); font-size: 12px; }
+      #status { color: var(--dim); font-size: 12px; margin-top: 8px; min-height: 1.4em; }
+    </style>
+  </head>
+  <body>
+    <aside id="panel">
+      <h1>Glass Letter Maker</h1>
+      <p class="sub">Smoked-glass 3D lettering. Frame it, light it, export PNG.</p>
+
+      <section>
+        <h2>Word</h2>
+        <input id="word" type="text" value="raenest" spellcheck="false" />
+        <div id="g-word"></div>
+        <div class="line"><span>Font file</span><input id="fontFile" type="file" accept=".otf,.ttf" /></div>
+      </section>
+
+      <section>
+        <h2>Word in 3D</h2>
+        <div id="g-shape"></div>
+        <div class="btns"><button id="rescatter">New scatter</button><button id="resetShape">Reset shape</button></div>
+      </section>
+
+      <section>
+        <h2>Camera</h2>
+        <div class="btns" id="gaps"></div>
+        <div class="btns"><button id="fullWord">Whole word</button><button id="centerLight">Light to centre</button><button id="resetCam">Straight on</button></div>
+        <div id="g-camera"></div>
+      </section>
+
+      <section>
+        <h2>Glass</h2>
+        <div id="g-glass"></div>
+        <div class="btns"><button id="reseed">New grime pattern</button></div>
+      </section>
+
+      <section>
+        <h2>Light behind the glass</h2>
+        <label class="check"><input id="lightOn" type="checkbox" checked /> Show a light / icon behind</label>
+        <div class="line">
+          <span>Icon</span>
+          <select id="icon">
+            <option value="$">Coin $</option>
+            <option value="€">Coin €</option>
+            <option value="£">Coin £</option>
+            <option value="₦">Coin ₦</option>
+            <option value="disc">Plain disc</option>
+            <option value="ring">Ring</option>
+            <option value="arrow">Arrow tile</option>
+            <option value="image">Your image…</option>
+          </select>
+        </div>
+        <div class="line" id="imgRow" hidden><span>Image</span><input id="iconFile" type="file" accept="image/*" /></div>
+        <div id="g-light"></div>
+      </section>
+
+      <section>
+        <h2>Finish</h2>
+        <div id="g-look"></div>
+      </section>
+
+      <section>
+        <h2>Export</h2>
+        <div class="line">
+          <span>Aspect</span>
+          <select id="aspect">
+            <option value="16:9">16:9</option>
+            <option value="9:16">9:16</option>
+            <option value="1:1">1:1</option>
+            <option value="4:5">4:5</option>
+          </select>
+        </div>
+        <div class="line">
+          <span>Size</span>
+          <select id="res">
+            <option value="1080">1080p</option>
+            <option value="2160" selected>4K</option>
+          </select>
+        </div>
+        <div class="line">
+          <span>Background</span>
+          <select id="bg">
+            <option value="black">Black</option>
+            <option value="transparent">Transparent (alpha)</option>
+          </select>
+        </div>
+        <button class="primary" id="export">Export PNG</button>
+        <div id="status"></div>
+      </section>
+
+      <section>
+        <h2>Settings</h2>
+        <p class="sub">Save a look and bring it back later, or keep one per shot.</p>
+        <div class="btns"><button id="copySettings">Copy settings</button><button id="pasteSettings">Load settings…</button></div>
+      </section>
+    </aside>
+
+    <main id="stage">
+      <div id="frame"><canvas id="c"></canvas></div>
+      <div id="hint">Drag: pan · Right-drag or Alt + drag: orbit · Scroll: zoom · Ctrl + scroll: lens · Shift + drag: move the light</div>
+    </main>
+
+    <script type="module">
+      import * as THREE from "three";
+      import { TTFLoader } from "three/addons/loaders/TTFLoader.js";
+      import { Font } from "three/addons/loaders/FontLoader.js";
+      import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+      import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+      import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+      import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+      import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
+
+      // ============================================================ state
+      const S = {
+        word: "raenest",
+        tracking: 0.05, depth: 0.1, roundness: 0.018, // thin slab, soft edge, like the reference
+        rotX: 0, rotY: 0, rotZ: 0, bend: 0, twist: 0, stagger: 0, ramp: 0, scatter: 0, scatterSeed: 1,
+        dist: 1.15, panX: 0, panY: 0.27, panZ: 0, angle: 0, tilt: 0, roll: 0, lens: 32,
+        smoke: 0.045, grime: 1.0, rim: 0.9, envYaw: 0, envPitch: 0, seed: 7,
+        lightOn: true, icon: "$", iconX: 0, iconY: 0.29, iconZ: 0.16, iconSpin: 0, iconSize: 0.31, iconBright: 1.3, glow: 1.0,
+        bloom: 0.28, grain: 0.07,
+        aspect: "16:9", res: 2160, bg: "black",
+      };
+
+      const SLIDERS = {
+        "g-word": [
+          ["tracking", "Spacing", -0.05, 0.4, 0.005],
+          ["depth", "Thickness", 0.01, 1.0, 0.005],
+          ["roundness", "Edge round", 0.0, 0.12, 0.001],
+        ],
+        "g-shape": [
+          ["rotX", "Tip back", -90, 90, 0.5],
+          ["rotY", "Turn", -180, 180, 0.5],
+          ["rotZ", "Lean", -90, 90, 0.5],
+          ["bend", "Bend", -300, 300, 1],
+          ["twist", "Twist", -90, 90, 0.5],
+          ["stagger", "Stagger", -1, 1, 0.005],
+          ["ramp", "Depth ramp", -4, 4, 0.01],
+          ["scatter", "Scatter", 0, 1, 0.005],
+        ],
+        "g-camera": [
+          ["dist", "Distance", 0.3, 20, 0.01],
+          ["angle", "Orbit", -180, 180, 0.5],
+          ["tilt", "Tilt", -85, 85, 0.5],
+          ["roll", "Roll", -90, 90, 0.5],
+          ["lens", "Lens (fov)", 6, 100, 0.5],
+          ["panX", "Pan X", -5, 5, 0.005],
+          ["panY", "Pan Y", -2, 2.5, 0.005],
+          ["panZ", "Pan Z", -4, 4, 0.005],
+        ],
+        "g-glass": [
+          ["smoke", "Smoke tint", 0, 0.25, 0.001],
+          ["grime", "Grime", 0, 1.6, 0.01],
+          ["rim", "Edge light", 0, 3, 0.01],
+          ["envYaw", "Light turn", -180, 180, 1],
+          ["envPitch", "Light height", -90, 90, 1],
+        ],
+        "g-light": [
+          ["iconX", "X", -5, 5, 0.005],
+          ["iconY", "Y", -2, 2.5, 0.005],
+          ["iconZ", "Behind by", 0.02, 4, 0.005],
+          ["iconSpin", "Spin", -180, 180, 0.5],
+          ["iconSize", "Size", 0.05, 2, 0.005],
+          ["iconBright", "Brightness", 0.3, 4, 0.01],
+          ["glow", "Glow in glass", 0, 3, 0.01],
+        ],
+        "g-look": [
+          ["bloom", "Bloom", 0, 1.5, 0.01],
+          ["grain", "Grain", 0, 0.25, 0.001],
+        ],
+      };
+      const REBUILD_WORD = new Set(["tracking", "depth", "roundness"]);
+
+      // ============================================================ renderer
+      const canvas = document.getElementById("c");
+      const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, premultipliedAlpha: false, preserveDrawingBuffer: true });
+      renderer.setPixelRatio(1);
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.setClearColor(0x000000, 0);
+
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(S.lens, 16 / 9, 0.02, 200);
+      const ICON_LAYER = 1;
+
+      // ------------------------------------------------------------ studio light
+      // Black room, a few soft boxes. Faces see almost nothing; rounded edges
+      // sweep across the strips and pick up the rims.
+      function buildEnv() {
+        const env = new THREE.Scene();
+        env.background = new THREE.Color(0x000000);
+        const card = (w, h, x, y, z, ry, rx, k) => {
+          const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(k, k, k), side: THREE.DoubleSide }));
+          m.position.set(x, y, z);
+          m.rotation.set(rx, ry, 0);
+          env.add(m);
+        };
+        card(12, 3, 0, 5, 1.5, 0, Math.PI / 2, 0.9);
+        card(1.2, 9, -5, 0.5, -1.0, Math.PI / 2, 0, 2.2);
+        card(1.2, 9, 5, 0.5, -1.0, -Math.PI / 2, 0, 1.7);
+        card(10, 1, 0, -3.5, 3, 0, -Math.PI / 3, 0.35);
+        card(9, 5, 0, 0.5, 6, Math.PI, 0, 0.035);
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        const tex = pmrem.fromScene(env, 0.04).texture;
+        pmrem.dispose();
+        return tex;
+      }
+      scene.environment = buildEnv();
+
+      // ------------------------------------------------------------ grime
+      // Seeded fbm, smudge blotches and broken fingerprint ridges, stored 0..1.
+      function mulberry32(a) {
+        return () => {
+          a |= 0; a = (a + 0x6d2b79f5) | 0;
+          let t = Math.imul(a ^ (a >>> 15), 1 | a);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+      const smooth = (x) => x * x * (3 - 2 * x);
+      const lerp = (a, b, k) => a + (b - a) * k;
+      let grimeTex = null;
+      function buildGrime(seed) {
+        const N = 1024, G = 64, rand = mulberry32(seed);
+        const lat = new Float32Array(G * G).map(() => rand());
+        const vn = (x, y) => {
+          const xi = Math.floor(x), yi = Math.floor(y), xf = smooth(x - xi), yf = smooth(y - yi);
+          const at = (i, j) => lat[(((j % G) + G) % G) * G + (((i % G) + G) % G)];
+          return lerp(lerp(at(xi, yi), at(xi + 1, yi), xf), lerp(at(xi, yi + 1), at(xi + 1, yi + 1), xf), yf);
+        };
+        const fbm = (x, y) => { let s = 0, a = 0.5, f = 1; for (let o = 0; o < 5; o++) { s += a * vn(x * f, y * f); f *= 2.03; a *= 0.5; } return s; };
+        const blot = Array.from({ length: 30 }, () => ({ x: rand() * N, y: rand() * N, r: 30 + rand() * 140, k: 0.45 + rand() * 0.55 }));
+        const prints = Array.from({ length: 5 }, () => ({ x: rand() * N, y: rand() * N, r: 40 + rand() * 40, a: rand() * Math.PI }));
+        const c = document.createElement("canvas"); c.width = c.height = N;
+        const ctx = c.getContext("2d"), img = ctx.createImageData(N, N);
+        for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+          const u = (x / N) * 16, v = (y / N) * 16;
+          let n = Math.pow(Math.min(1, Math.max(0, (fbm(u, v) - 0.28) / 0.45)), 1.5);
+          for (const b of blot) {
+            const d = Math.hypot(x - b.x, y - b.y) / b.r;
+            if (d < 1) n = Math.max(n, b.k * (1 - d * d) * (0.55 + 0.45 * fbm(u * 3, v * 3)));
+          }
+          for (const p of prints) {
+            const dx = x - p.x, dy = y - p.y;
+            const ex = dx * Math.cos(p.a) + dy * Math.sin(p.a), ey = (-dx * Math.sin(p.a) + dy * Math.cos(p.a)) * 1.35;
+            const d = Math.hypot(ex, ey);
+            if (d < p.r) n = Math.max(n, (0.5 + 0.5 * Math.cos(d * 0.9 + 2.5 * fbm(u * 6, v * 6))) * 0.38 * (1 - d / p.r) * fbm(u * 2, v * 2));
+          }
+          const i = (y * N + x) * 4, g = Math.round(Math.min(1, n) * 255);
+          img.data[i] = img.data[i + 1] = img.data[i + 2] = g; img.data[i + 3] = 255;
+        }
+        ctx.putImageData(img, 0, 0);
+        const tex = new THREE.CanvasTexture(c);
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(0.42, 0.42);
+        tex.colorSpace = THREE.NoColorSpace;
+        tex.anisotropy = 8;
+        return tex;
+      }
+
+      // ------------------------------------------------------------ glow buffers
+      // The light behind the glass: icons rendered alone, blurred soft and wide.
+      // The glass adds it back where it covers them (smudges get the wide blur).
+      const rtOpts = { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false };
+      const rtIcons = new THREE.WebGLRenderTarget(2, 2, { ...rtOpts, depthBuffer: true });
+      const rtTmpH = new THREE.WebGLRenderTarget(2, 2, rtOpts);
+      const rtSoft = new THREE.WebGLRenderTarget(2, 2, rtOpts);
+      const rtTmpQ = new THREE.WebGLRenderTarget(2, 2, rtOpts);
+      const rtWideA = new THREE.WebGLRenderTarget(2, 2, rtOpts);
+      const rtWide = new THREE.WebGLRenderTarget(2, 2, rtOpts);
+      const rtMask = new THREE.WebGLRenderTarget(2, 2, { depthBuffer: true });
+
+      const blurMat = new THREE.ShaderMaterial({
+        uniforms: { tSrc: { value: null }, uStep: { value: new THREE.Vector2() } },
+        vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+        fragmentShader: `uniform sampler2D tSrc; uniform vec2 uStep; varying vec2 vUv;
+          void main(){
+            float w[7]; w[0]=0.1964; w[1]=0.1748; w[2]=0.1232; w[3]=0.0688; w[4]=0.0304; w[5]=0.0106; w[6]=0.0029;
+            vec3 c = texture2D(tSrc, vUv).rgb * w[0];
+            for (int i = 1; i < 7; i++) { c += texture2D(tSrc, vUv + uStep * float(i)).rgb * w[i]; c += texture2D(tSrc, vUv - uStep * float(i)).rgb * w[i]; }
+            gl_FragColor = vec4(c, 1.0);
+          }`,
+        depthTest: false, depthWrite: false,
+      });
+      const quadScene = new THREE.Scene();
+      const quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+      quadScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), blurMat));
+      function blurPass(src, tmp, dst, px) {
+        blurMat.uniforms.tSrc.value = src.texture;
+        blurMat.uniforms.uStep.value.set(px / dst.width, 0);
+        renderer.setRenderTarget(tmp); renderer.render(quadScene, quadCam);
+        blurMat.uniforms.tSrc.value = tmp.texture;
+        blurMat.uniforms.uStep.value.set(0, px / dst.height);
+        renderer.setRenderTarget(dst); renderer.render(quadScene, quadCam);
+      }
+
+      // ------------------------------------------------------------ glass
+      const GU = {
+        uGlowSoft: { value: rtSoft.texture }, uGlowWide: { value: rtWide.texture },
+        uRes: { value: new THREE.Vector2(1920, 1080) }, uGain: { value: 1 }, uShift: { value: 0.014 },
+        uGrimeAmt: { value: 1 }, uRMin: { value: 0.32 }, uRMax: { value: 0.85 },
+      };
+      const glassMat = new THREE.MeshPhysicalMaterial({
+        color: 0x0b0b0c, metalness: 0, roughness: 1, specularIntensity: 1, ior: 1.5,
+        emissive: 0xffffff, emissiveIntensity: 0.014, clearcoat: 0.25, clearcoatRoughness: 0.28,
+      });
+      glassMat.onBeforeCompile = (sh) => {
+        Object.assign(sh.uniforms, GU);
+        sh.fragmentShader = sh.fragmentShader
+          .replace("#include <common>", `#include <common>
+            uniform sampler2D uGlowSoft; uniform sampler2D uGlowWide; uniform vec2 uRes;
+            uniform float uGain; uniform float uShift; uniform float uGrimeAmt; uniform float uRMin; uniform float uRMax;`)
+          .replace("#include <roughnessmap_fragment>", `
+            float grimeN = clamp(texture2D(roughnessMap, vRoughnessMapUv).g * uGrimeAmt, 0.0, 1.0);
+            float roughnessFactor = mix(uRMin, uRMax, grimeN);`)
+          .replace("#include <opaque_fragment>", `{
+              vec2 suv = gl_FragCoord.xy / uRes;
+              vec2 off = normal.xy * uShift;
+              vec3 soft = texture2D(uGlowSoft, suv + off).rgb;
+              vec3 wide = texture2D(uGlowWide, suv + off * 2.5).rgb;
+              vec3 glow = soft * (0.06 + 0.2 * (1.0 - grimeN)) + wide * (0.1 + 1.6 * grimeN * grimeN); // smoke eats most of it; smudges scatter the rest
+              outgoingLight += glow * uGain;
+            }
+            #include <opaque_fragment>`);
+      };
+      glassMat.customProgramCacheKey = () => "glass-letter-maker";
+      const maskWhite = new THREE.MeshBasicMaterial({ color: 0xffffff });
+
+      // ------------------------------------------------------------ word
+      let font = null;
+      // wordPivot spins the whole word about its own centre; wordGroup holds the letters
+      const wordPivot = new THREE.Group();
+      const wordGroup = new THREE.Group();
+      wordPivot.add(wordGroup);
+      scene.add(wordPivot);
+      let letters = [];
+      let wordW = 1, midY = 0.27;
+
+      // Fonts disagree on which way outlines run (TrueType clockwise, OTF/CFF the
+      // other way), and three.js decides letter-vs-hole from that direction, so
+      // with Inter the counters of a and e came out swapped and the faces stayed
+      // open. Decide by nesting instead: an outline inside an odd number of others
+      // is a hole. Works for any font.
+      function insidePoly(p, poly) {
+        let inside = false;
+        for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+          const a = poly[i], b = poly[j];
+          if ((a.y > p.y) !== (b.y > p.y) && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+        }
+        return inside;
+      }
+      function shapesByNesting(shapePath) {
+        const subs = shapePath.subPaths
+          .map((path) => ({ path, pts: path.getPoints() }))
+          .filter((s) => s.pts.length > 2)
+          .map((s) => ({ ...s, area: Math.abs(THREE.ShapeUtils.area(s.pts)) }));
+        // a point surely inside the outline's ink edge: the first vertex is enough
+        // for clean glyph outlines (they do not touch each other)
+        subs.forEach((s) => {
+          s.parents = subs.filter((o) => o !== s && o.area > s.area && insidePoly(s.pts[0], o.pts));
+          s.solid = s.parents.length % 2 === 0;
+        });
+        const shapes = new Map();
+        subs.filter((s) => s.solid).forEach((s) => {
+          const sh = new THREE.Shape();
+          sh.curves = s.path.curves;
+          shapes.set(s, sh);
+        });
+        subs.filter((s) => !s.solid).forEach((s) => {
+          // the smallest solid outline around it owns the hole
+          const owner = s.parents.filter((o) => o.solid).sort((a, b) => a.area - b.area)[0];
+          if (owner) shapes.get(owner).holes.push(s.path);
+        });
+        return [...shapes.values()];
+      }
+      function glyphShapes(ch) {
+        const orig = THREE.ShapePath.prototype.toShapes;
+        THREE.ShapePath.prototype.toShapes = function () { return shapesByNesting(this); };
+        try { return font.generateShapes(ch, 1); } finally { THREE.ShapePath.prototype.toShapes = orig; }
+      }
+
+      function buildWord() {
+        wordGroup.children.forEach((m) => m.geometry.dispose());
+        wordGroup.clear();
+        letters = [];
+        const res = font.data.resolution;
+        let cursor = 0;
+        for (const ch of S.word) {
+          const glyph = font.data.glyphs[ch] || font.data.glyphs["?"] || { ha: res * 0.3 };
+          if (ch.trim()) {
+            const geo = new THREE.ExtrudeGeometry(glyphShapes(ch), {
+              depth: S.depth, bevelEnabled: S.roundness > 0, bevelThickness: S.roundness * 1.4,
+              bevelSize: S.roundness, bevelSegments: 12, curveSegments: 72,
+            });
+            // shift each letter's grime so no two letters carry the same smudges
+            const uv = geo.attributes.uv;
+            for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) + cursor * 1.7);
+            geo.computeBoundingBox();
+            const bb = geo.boundingBox;
+            // centre the geometry on the letter so it rotates about itself
+            const cx = (bb.min.x + bb.max.x) / 2, cy = (bb.min.y + bb.max.y) / 2, cz = (bb.min.z + bb.max.z) / 2;
+            geo.translate(-cx, -cy, -cz);
+            const mesh = new THREE.Mesh(geo, glassMat);
+            mesh.userData.base = new THREE.Vector3(cursor + cx, cy, cz);
+            mesh.userData.maskMat = maskWhite;
+            wordGroup.add(mesh);
+            letters.push({ ch, minX: cursor + bb.min.x, maxX: cursor + bb.max.x, cy });
+          }
+          cursor += (glyph.ha / res) + S.tracking;
+        }
+        if (!letters.length) { renderGaps(); return; }
+        const minX = letters[0].minX, maxX = letters.at(-1).maxX;
+        wordW = maxX - minX;
+        const shift = -(minX + wordW / 2);
+        wordGroup.children.forEach((m) => (m.userData.base.x += shift));
+        letters.forEach((L) => { L.minX += shift; L.maxX += shift; });
+        const cys = letters.map((L) => L.cy).sort((a, b) => a - b);
+        midY = cys[Math.floor(cys.length / 2)];
+        renderGaps();
+      }
+
+      // Per-letter placement: bend the word round a curve, twist, stagger, scatter.
+      const DEG = Math.PI / 180;
+      function applyLayout() {
+        const meshes = wordGroup.children, n = meshes.length;
+        const zc = (S.depth + S.roundness * 1.4) / 2;
+        wordPivot.position.set(0, midY, zc);
+        wordGroup.position.set(0, -midY, -zc);
+        wordPivot.rotation.set(S.rotX * DEG, S.rotY * DEG, S.rotZ * DEG, "YXZ");
+        const bend = S.bend * DEG, k = bend / Math.max(wordW, 1e-3);
+        meshes.forEach((m, i) => {
+          const b = m.userData.base;
+          const t = n > 1 ? i / (n - 1) - 0.5 : 0; // -0.5 .. 0.5 along the word
+          let x = b.x, z = b.z, ry = 0;
+          if (Math.abs(k) > 1e-4) {
+            const th = b.x * k, R = 1 / k;
+            x = R * Math.sin(th); z += R * (1 - Math.cos(th)); ry = -th;
+          }
+          z += S.stagger * (i % 2 ? 0.5 : -0.5) + S.ramp * t;
+          ry += S.twist * 2 * t * DEG;
+          const r = mulberry32(S.scatterSeed * 977 + i * 131);
+          const s = S.scatter;
+          const rx = (r() - 0.5) * 2 * s * 30 * DEG, sy = (r() - 0.5) * 2 * s * 40 * DEG, rz = (r() - 0.5) * 2 * s * 18 * DEG;
+          const dz = (r() - 0.5) * s * 0.5, dy = (r() - 0.5) * s * 0.14;
+          m.position.set(x, b.y + dy, z + dz);
+          m.rotation.set(rx, ry + sy, rz, "YXZ");
+        });
+      }
+
+      // ------------------------------------------------------------ icon
+      const iconGroup = new THREE.Group();
+      scene.add(iconGroup);
+      let userImageTex = null;
+      function white() { const m = new THREE.MeshBasicMaterial({ color: 0xffffff }); return m; }
+      function addIconMesh(geo, mat, maskMat = maskWhite) {
+        const m = new THREE.Mesh(geo, mat);
+        m.layers.enable(ICON_LAYER);
+        m.userData.maskMat = maskMat;
+        m.userData.bright = mat.userData.bright !== false;
+        iconGroup.add(m);
+        return m;
+      }
+      function buildIcon() {
+        iconGroup.children.forEach((m) => { m.geometry.dispose(); });
+        iconGroup.clear();
+        const t = S.icon;
+        if (["$", "€", "£", "₦"].includes(t)) {
+          const c = document.createElement("canvas"); c.width = c.height = 512;
+          const ctx = c.getContext("2d");
+          ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, 512, 512);
+          ctx.fillStyle = "#000"; ctx.font = "330px GlassFont"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+          ctx.fillText(t, 256, 270);
+          const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+          const m = white(); m.map = tex;
+          addIconMesh(new THREE.CircleGeometry(0.5, 96), m);
+        } else if (t === "disc") {
+          addIconMesh(new THREE.CircleGeometry(0.5, 96), white());
+        } else if (t === "ring") {
+          addIconMesh(new THREE.RingGeometry(0.34, 0.5, 96), white());
+          addIconMesh(new THREE.CircleGeometry(0.17, 64), white());
+        } else if (t === "arrow") {
+          const sh = new THREE.Shape(), r = 0.14, w = 0.5;
+          sh.moveTo(-w + r, -w); sh.lineTo(w - r, -w); sh.quadraticCurveTo(w, -w, w, -w + r);
+          sh.lineTo(w, w - r); sh.quadraticCurveTo(w, w, w - r, w); sh.lineTo(-w + r, w);
+          sh.quadraticCurveTo(-w, w, -w, w - r); sh.lineTo(-w, -w + r); sh.quadraticCurveTo(-w, -w, -w + r, -w);
+          addIconMesh(new THREE.ShapeGeometry(sh, 12), white());
+          const a = new THREE.Shape();
+          a.moveTo(-0.2, 0.22); a.lineTo(0.22, 0.22); a.lineTo(0.22, -0.2); a.lineTo(0.12, -0.2); a.lineTo(0.12, 0.05);
+          a.lineTo(-0.15, -0.22); a.lineTo(-0.22, -0.15); a.lineTo(0.05, 0.12); a.lineTo(-0.2, 0.12);
+          const ag = new THREE.ShapeGeometry(a); ag.translate(0, 0, 0.002);
+          const black = new THREE.MeshBasicMaterial({ color: 0x000000 }); black.userData.bright = false;
+          addIconMesh(ag, black);
+        } else if (t === "image" && userImageTex) {
+          const img = userImageTex.image, ar = img.width / img.height;
+          const m = new THREE.MeshBasicMaterial({ map: userImageTex, transparent: true });
+          const mask = new THREE.ShaderMaterial({
+            uniforms: { map: { value: userImageTex } },
+            vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+            fragmentShader: `uniform sampler2D map; varying vec2 vUv; void main(){ float a = texture2D(map, vUv).a; if (a < 0.02) discard; gl_FragColor = vec4(vec3(a), 1.0); }`,
+          });
+          addIconMesh(new THREE.PlaneGeometry(ar >= 1 ? 1 : ar, ar >= 1 ? 1 / ar : 1), m, mask);
+        }
+      }
+      function applyIcon() {
+        iconGroup.visible = S.lightOn && iconGroup.children.length > 0;
+        iconGroup.position.set(S.iconX, S.iconY, -S.iconZ);
+        iconGroup.rotation.set(0, 0, -S.iconSpin * DEG);
+        iconGroup.scale.setScalar(S.iconSize);
+        iconGroup.children.forEach((m) => { if (m.userData.bright) m.material.color.setScalar(S.iconBright); });
+      }
+
+      // ------------------------------------------------------------ post
+      const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, samples: 4 }));
+      composer.setPixelRatio(1);
+      composer.addPass(new RenderPass(scene, camera));
+      const bloomPass = new UnrealBloomPass(new THREE.Vector2(2, 2), S.bloom, 0.55, 1.0);
+      composer.addPass(bloomPass);
+      composer.addPass(new OutputPass());
+      const finalPass = new ShaderPass({
+        uniforms: { tDiffuse: { value: null }, tMask: { value: rtMask.texture }, uSeed: { value: 0.37 }, uGrain: { value: S.grain }, uAlpha: { value: 0 }, uRes: { value: new THREE.Vector2(1920, 1080) } },
+        vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+        fragmentShader: `uniform sampler2D tDiffuse; uniform sampler2D tMask; uniform float uSeed; uniform float uGrain; uniform float uAlpha; uniform vec2 uRes; varying vec2 vUv;
+          float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32 + uSeed); return fract(p.x * p.y); }
+          void main(){
+            vec3 c = texture2D(tDiffuse, vUv).rgb;
+            float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+            c = vec3(max(l - 0.008, 0.0) / 0.992);              // monochrome, blacks held at black
+            float n = hash(vUv * uRes) - 0.5;
+            if (uAlpha > 0.5) {
+              // alpha = the letters and icon, plus any glow haze around them,
+              // straight (unpremultiplied) so it composites over anything
+              float m = texture2D(tMask, vUv).r;
+              c += n * uGrain * (0.25 + c.r) * m;
+              float a = clamp(max(m, c.r), 0.0, 1.0);
+              gl_FragColor = vec4(clamp(c / max(a, 0.001), 0.0, 1.0), a);
+            } else {
+              c += n * uGrain * (0.25 + c.r);
+              vec2 d = vUv - 0.5; c *= 1.0 - dot(d, d) * 0.6;
+              gl_FragColor = vec4(max(c, 0.0), 1.0);
+            }
+          }`,
+      });
+      // ShaderPass clones its uniforms, textures included: point it back at the live mask
+      finalPass.uniforms.tMask.value = rtMask.texture;
+      finalPass.material.blending = THREE.NoBlending;
+      finalPass.material.transparent = false;
+      composer.addPass(finalPass);
+
+      // ------------------------------------------------------------ size + draw
+      let outW = 1280, outH = 720;
+      function aspectRatio() { const [a, b] = S.aspect.split(":").map(Number); return a / b; }
+      function setOutputSize(w, h) {
+        outW = w; outH = h;
+        renderer.setSize(w, h, false);
+        composer.setSize(w, h);
+        rtIcons.setSize(w >> 1, h >> 1); rtTmpH.setSize(w >> 1, h >> 1); rtSoft.setSize(w >> 1, h >> 1);
+        rtTmpQ.setSize(w >> 2, h >> 2); rtWideA.setSize(w >> 2, h >> 2); rtWide.setSize(w >> 2, h >> 2);
+        rtMask.setSize(w, h);
+        GU.uRes.value.set(w, h);
+        finalPass.uniforms.uRes.value.set(w, h);
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+      }
+      function previewSize() {
+        const ar = aspectRatio();
+        return ar >= 1 ? [1280, Math.round(1280 / ar)] : [Math.round(1280 * ar), 1280];
+      }
+      function exportSize() {
+        const ar = aspectRatio(), short = S.res;
+        return ar >= 1 ? [Math.round(short * ar / 2) * 2, short] : [short, Math.round(short / ar / 2) * 2];
+      }
+
+      // Orbit camera: it circles the target point (Pan X/Y/Z) at Distance,
+      // Orbit round the side, Tilt over the top, then Roll about its own axis.
+      const camTarget = new THREE.Vector3();
+      function applyCamera() {
+        const zF = S.depth + S.roundness * 1.4;
+        const a = S.angle * DEG, t = S.tilt * DEG;
+        camera.fov = S.lens;
+        camTarget.set(S.panX, S.panY, zF * 0.5 + S.panZ);
+        camera.up.set(0, 1, 0);
+        camera.position.set(
+          camTarget.x + Math.sin(a) * Math.cos(t) * S.dist,
+          camTarget.y + Math.sin(t) * S.dist,
+          camTarget.z + Math.cos(a) * Math.cos(t) * S.dist,
+        );
+        camera.lookAt(camTarget);
+        camera.rotateZ(-S.roll * DEG);
+        camera.updateProjectionMatrix();
+      }
+
+      function renderGlow() {
+        const scale = Math.min(outW, outH) / 1080; // keep the blur the same relative width at any size
+        renderer.setRenderTarget(rtIcons);
+        renderer.setClearColor(0x000000, 1);
+        renderer.clear();
+        camera.layers.set(ICON_LAYER);
+        renderer.render(scene, camera);
+        camera.layers.set(0);
+        blurPass(rtIcons, rtTmpH, rtSoft, 2.2 * scale);
+        blurPass(rtSoft, rtTmpQ, rtWideA, 3.0 * scale);
+        blurPass(rtWideA, rtTmpQ, rtWide, 5.0 * scale);
+      }
+      function renderMask() {
+        const swapped = [];
+        scene.traverse((o) => { if (o.isMesh && o.userData.maskMat) { swapped.push([o, o.material]); o.material = o.userData.maskMat; } });
+        renderer.setRenderTarget(rtMask);
+        renderer.setClearColor(0x000000, 1);
+        renderer.clear();
+        renderer.render(scene, camera);
+        swapped.forEach(([o, m]) => (o.material = m));
+      }
+
+      function draw() {
+        if (!font) return;
+        applyLayout();
+        applyCamera();
+        applyIcon();
+        scene.environmentRotation.set(S.envPitch * DEG, S.envYaw * DEG, 0, "YXZ");
+        glassMat.color.setScalar(S.smoke);
+        glassMat.envMapIntensity = S.rim;
+        glassMat.bumpScale = 0.8 * S.grime;
+        glassMat.emissiveIntensity = 0.014 * S.grime;
+        GU.uGrimeAmt.value = S.grime;
+        GU.uGain.value = S.glow;
+        bloomPass.strength = S.bloom;
+        finalPass.uniforms.uGrain.value = S.grain;
+        const alpha = S.bg === "transparent";
+        finalPass.uniforms.uAlpha.value = alpha ? 1 : 0;
+        renderGlow();
+        if (alpha) renderMask();
+        renderer.setClearColor(0x000000, alpha ? 0 : 1);
+        scene.background = alpha ? null : new THREE.Color(0x000000);
+        renderer.setRenderTarget(null);
+        composer.render();
+      }
+      let queued = false;
+      function requestDraw() { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; draw(); }); } }
+
+      // ============================================================ UI
+      const $ = (id) => document.getElementById(id);
+      const sliderEls = {};
+      for (const [groupId, list] of Object.entries(SLIDERS)) {
+        const host = $(groupId);
+        for (const [key, label, min, max, step] of list) {
+          const row = document.createElement("label");
+          row.className = "row";
+          row.innerHTML = `<span>${label}</span><input type="range" min="${min}" max="${max}" step="${step}"><span class="v"></span>`;
+          const input = row.querySelector("input"), out = row.querySelector(".v");
+          const fmt = (v) => (Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(2));
+          input.value = S[key]; out.textContent = fmt(S[key]);
+          input.addEventListener("input", () => {
+            S[key] = parseFloat(input.value); out.textContent = fmt(S[key]);
+            if (REBUILD_WORD.has(key)) buildWord();
+            requestDraw();
+          });
+          sliderEls[key] = { input, out, fmt };
+          host.appendChild(row);
+        }
+      }
+      function syncSliders() {
+        for (const [k, { input, out, fmt }] of Object.entries(sliderEls)) { input.value = S[k]; out.textContent = fmt(S[k]); }
+      }
+
+      $("word").addEventListener("input", (e) => { S.word = e.target.value || " "; buildWord(); requestDraw(); });
+
+      // Framing presets: one button per letter pair, like the reference crops
+      function renderGaps() {
+        const host = $("gaps");
+        host.innerHTML = "";
+        for (let i = 0; i < letters.length - 1; i++) {
+          const a = letters[i], b = letters[i + 1];
+          const btn = document.createElement("button");
+          btn.textContent = a.ch + b.ch;
+          btn.title = "Close-up on this pair, light on the edge";
+          btn.onclick = () => {
+            const gap = (a.maxX + b.minX) / 2;
+            Object.assign(S, { panX: gap + 0.05, panY: midY, panZ: 0, dist: 1.15, iconX: gap + 0.07, iconY: midY + 0.02 });
+            syncSliders(); requestDraw();
+          };
+          host.appendChild(btn);
+        }
+      }
+      $("fullWord").onclick = () => {
+        const fit = (wordW * 1.15) / (2 * Math.tan((S.lens * Math.PI) / 360) * Math.min(aspectRatio(), 1.78));
+        Object.assign(S, { panX: 0, panY: midY, panZ: 0, dist: Math.max(1, fit) });
+        syncSliders(); requestDraw();
+      };
+      $("resetCam").onclick = () => { Object.assign(S, { angle: 0, tilt: 0, roll: 0, panZ: 0 }); syncSliders(); requestDraw(); };
+      $("resetShape").onclick = () => {
+        Object.assign(S, { rotX: 0, rotY: 0, rotZ: 0, bend: 0, twist: 0, stagger: 0, ramp: 0, scatter: 0 });
+        syncSliders(); requestDraw();
+      };
+      $("rescatter").onclick = () => {
+        S.scatterSeed = (S.scatterSeed % 997) + 1;
+        if (S.scatter === 0) S.scatter = 0.3;
+        syncSliders(); requestDraw();
+      };
+      $("copySettings").onclick = async () => {
+        const txt = JSON.stringify(S);
+        try { await navigator.clipboard.writeText(txt); status("Settings copied. Paste them into a note to keep them."); }
+        catch { prompt("Copy these settings:", txt); }
+      };
+      $("pasteSettings").onclick = () => {
+        const txt = prompt("Paste settings you copied earlier:");
+        if (!txt) return;
+        let next;
+        try { next = JSON.parse(txt); } catch { status("Those settings could not be read."); return; }
+        const seedChanged = next.seed !== undefined && next.seed !== S.seed;
+        for (const k of Object.keys(S)) if (k in next && typeof next[k] === typeof S[k]) S[k] = next[k];
+        $("word").value = S.word;
+        $("lightOn").checked = S.lightOn;
+        $("icon").value = S.icon; $("imgRow").hidden = S.icon !== "image";
+        $("aspect").value = S.aspect; $("res").value = String(S.res); $("bg").value = S.bg;
+        $("frame").style.setProperty("--ar", S.aspect.replace(":", " / "));
+        $("frame").style.setProperty("--arn", aspectRatio());
+        $("frame").classList.toggle("alpha", S.bg === "transparent");
+        if (seedChanged) {
+          const old = grimeTex; grimeTex = buildGrime(S.seed);
+          glassMat.roughnessMap = glassMat.bumpMap = glassMat.emissiveMap = grimeTex;
+          glassMat.needsUpdate = true; old && old.dispose();
+        }
+        buildWord(); buildIcon(); setOutputSize(...previewSize());
+        syncSliders(); requestDraw();
+        status("Settings loaded.");
+      };
+      $("centerLight").onclick = () => { Object.assign(S, { iconX: S.panX, iconY: S.panY }); syncSliders(); requestDraw(); };
+      $("reseed").onclick = () => {
+        S.seed = (S.seed * 7919 + 13) % 100000;
+        const old = grimeTex; grimeTex = buildGrime(S.seed);
+        glassMat.roughnessMap = glassMat.bumpMap = glassMat.emissiveMap = grimeTex;
+        glassMat.needsUpdate = true; old && old.dispose();
+        requestDraw();
+      };
+      $("lightOn").addEventListener("change", (e) => { S.lightOn = e.target.checked; requestDraw(); });
+      $("icon").addEventListener("change", (e) => {
+        S.icon = e.target.value; $("imgRow").hidden = S.icon !== "image";
+        buildIcon(); requestDraw();
+      });
+      $("iconFile").addEventListener("change", (e) => {
+        const f = e.target.files[0]; if (!f) return;
+        const url = URL.createObjectURL(f);
+        new THREE.TextureLoader().load(url, (tex) => {
+          tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+          userImageTex && userImageTex.dispose(); userImageTex = tex;
+          buildIcon(); requestDraw();
+        });
+      });
+      $("fontFile").addEventListener("change", async (e) => {
+        const f = e.target.files[0]; if (!f) return;
+        const buf = await f.arrayBuffer();
+        try { font = new Font(new TTFLoader().parse(buf)); buildWord(); requestDraw(); status(`Font: ${f.name}`); }
+        catch (err) { status(`Could not read that font (${err.message}). Try a .ttf or .otf.`); }
+      });
+      $("aspect").addEventListener("change", (e) => {
+        S.aspect = e.target.value;
+        $("frame").style.setProperty("--ar", S.aspect.replace(":", " / "));
+        $("frame").style.setProperty("--arn", aspectRatio());
+        setOutputSize(...previewSize()); requestDraw();
+      });
+      $("res").addEventListener("change", (e) => { S.res = Number(e.target.value); });
+      $("bg").addEventListener("change", (e) => {
+        S.bg = e.target.value; $("frame").classList.toggle("alpha", S.bg === "transparent"); requestDraw();
+      });
+      function status(t) { $("status").textContent = t; }
+
+      async function renderPNG() {
+        const [w, h] = exportSize();
+        setOutputSize(w, h);
+        draw();
+        const blob = await new Promise((r) => canvas.toBlob(r, "image/png"));
+        setOutputSize(...previewSize());
+        draw();
+        const slug = (S.word.trim() || "glass").replace(/[^\w-]+/g, "_");
+        return { blob, w, h, name: `${slug}_glass_${w}x${h}${S.bg === "transparent" ? "_alpha" : ""}.png` };
+      }
+      window.__glassRenderPNG = renderPNG;
+      window.__glassState = S;
+      $("export").onclick = async () => {
+        status(`Rendering ${exportSize().join("×")}…`);
+        await new Promise((r) => setTimeout(r, 30));
+        const { blob, name } = await renderPNG();
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob); a.download = name; a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+        status(`Saved ${name}`);
+      };
+
+      // Drag pans (in the camera's own plane), right-drag / Alt-drag orbits,
+      // shift-drag moves the light, wheel zooms, ctrl-wheel changes the lens.
+      let drag = null;
+      const vRight = new THREE.Vector3(), vUp = new THREE.Vector3();
+      canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+      canvas.addEventListener("pointerdown", (e) => {
+        const mode = e.shiftKey ? "light" : e.button === 2 || e.altKey ? "orbit" : "pan";
+        drag = { x: e.clientX, y: e.clientY, mode };
+        canvas.setPointerCapture(e.pointerId);
+      });
+      canvas.addEventListener("pointermove", (e) => {
+        if (!drag) return;
+        const px = e.clientX - drag.x, py = e.clientY - drag.y;
+        drag.x = e.clientX; drag.y = e.clientY;
+        if (drag.mode === "orbit") {
+          S.angle = ((S.angle - px * 0.3 + 540) % 360) - 180;
+          S.tilt = Math.min(85, Math.max(-85, S.tilt + py * 0.3));
+        } else {
+          const worldPerPx = (2 * S.dist * Math.tan((S.lens * Math.PI) / 360)) / canvas.clientHeight;
+          const dx = px * worldPerPx, dy = py * worldPerPx;
+          if (drag.mode === "light") { S.iconX += dx; S.iconY -= dy; }
+          else {
+            vRight.set(1, 0, 0).applyQuaternion(camera.quaternion);
+            vUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
+            S.panX += -dx * vRight.x + dy * vUp.x;
+            S.panY += -dx * vRight.y + dy * vUp.y;
+            S.panZ += -dx * vRight.z + dy * vUp.z;
+          }
+        }
+        syncSliders(); requestDraw();
+      });
+      canvas.addEventListener("pointerup", () => (drag = null));
+      canvas.addEventListener("wheel", (e) => {
+        e.preventDefault();
+        if (e.ctrlKey) S.lens = Math.min(100, Math.max(6, S.lens * Math.exp(e.deltaY * 0.001)));
+        else S.dist = Math.min(20, Math.max(0.3, S.dist * Math.exp(e.deltaY * 0.0012)));
+        syncSliders(); requestDraw();
+      }, { passive: false });
+
+      // ============================================================ boot
+      (async () => {
+        status("Loading…");
+        const bin = Uint8Array.from(atob(window.GLASS_FONT_B64), (c) => c.charCodeAt(0)).buffer;
+        const face = new FontFace("GlassFont", bin);
+        document.fonts.add(await face.load());
+        font = new Font(new TTFLoader().parse(bin));
+        grimeTex = buildGrime(S.seed);
+        glassMat.roughnessMap = glassMat.bumpMap = glassMat.emissiveMap = grimeTex;
+        glassMat.needsUpdate = true;
+        buildWord();
+        buildIcon();
+        setOutputSize(...previewSize());
+        // open on the reference-style close-up: second letter pair, light on the edge
+        $("gaps").children[1]?.click();
+        draw();
+        status("");
+        window.__glassReady = true;
+      })();
+    </script>
+  </body>
+</html>
